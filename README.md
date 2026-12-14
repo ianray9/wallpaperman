@@ -195,3 +195,15 @@ wallpaperman --setup   # Reconfigure settings
 wallpaperman --help    # Display help
 wallpaperman --version # Display version
 ```
+
+## Uninstallation
+```bash
+rm ~/.local/bin/wallpaperman
+rm -rf ~/.local/share/wallpaperman
+rm -rf ~/.config/wallpaperman
+```
+
+Optionally, remove the wallpaper symlinks
+```bash
+rm -rf ~/.config/hypr/wallpapers
+```
