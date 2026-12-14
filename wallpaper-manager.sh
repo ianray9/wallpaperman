@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-VERSION="1.0.0"
+VERSION="1.2.0"
 
 CONFIG_DIR="$HOME/.config/wallpaperman"
 CONFIG_FILE="$CONFIG_DIR/config"
@@ -8,6 +8,8 @@ CONFIG_FILE="$CONFIG_DIR/config"
 DEFAULT_WALLPAPER_DIR="$HOME/Pictures/wallpapers"
 DEFAULT_LINK_DIR="$HOME/.config/hypr/wallpapers"
 DEFAULT_PREVIEW_SIZE="60x30"
+
+REMOVE_OPTION="__WALLPAPERMAN_REMOVE__"
 
 show_help() {
     cat <<EOF
@@ -61,8 +63,8 @@ if [[ ${#MISSING[@]} -gt 0 ]]; then
     echo "Missing dependencies:"
     printf '  - %s\n' "${MISSING[@]}"
     echo
-    echo "Arch Linux installation:"
-    echo "  sudo pacman -S fzf chafa jq hyprland"
+    echo "Arch Linux:"
+    echo "  sudo pacman -S hyprland hyprpaper fzf chafa jq"
     exit 1
 fi
 
@@ -121,8 +123,6 @@ setup_config() {
 
     echo
     echo "WALLPAPERMAN SETUP"
-    echo
-    echo "Configure your wallpaper manager."
     echo
 
     # Wallpaper directory
@@ -227,12 +227,6 @@ mapfile -d '' -t WALLPAPERS < <(
     sort -z
 )
 
-if [[ ${#WALLPAPERS[@]} -eq 0 ]]; then
-    echo "No supported wallpapers found."
-    echo "Directory: $WALLPAPER_DIR"
-    exit 1
-fi
-
 echo
 echo "WALLPAPERMAN v$VERSION"
 echo
@@ -267,14 +261,20 @@ if [[ ${#SELECTED_MONITORS[@]} -eq 0 ]]; then
 fi
 
 declare -A SELECTED
+declare -A REMOVE
 
 for monitor in "${SELECTED_MONITORS[@]}"; do
 
     echo
     echo "Choose wallpaper for $monitor"
 
+    choice=()
+
     mapfile -d '' -t choice < <(
-        printf '%s\0' "${WALLPAPERS[@]}" |
+        {
+            printf '%s\0' "$REMOVE_OPTION"
+            printf '%s\0' "${WALLPAPERS[@]}"
+        } |
         fzf \
             --read0 \
             --print0 \
@@ -284,10 +284,11 @@ for monitor in "${SELECTED_MONITORS[@]}"; do
             --border-label=" Wallpaper Library " \
             --reverse \
             --info=inline-right \
-            --header=" ↑↓ Navigate  •  ENTER Select  •  ESC Cancel " \
+            --header=" ↑↓ Navigate  •  Enter Select  •  Esc Cancel " \
             --pointer="▶" \
             --preview-window='right,60%,border-left' \
-            --preview="chafa --format symbols --size $PREVIEW_SIZE --animate off -- {}"
+            --preview="if [[ '{}' == '$REMOVE_OPTION' ]]; then echo 'Remove this monitor wallpaper'; echo; echo 'Use the default Hyprland wallpaper'; else chafa --format symbols --size $PREVIEW_SIZE --animate off -- {}; fi" \
+            --with-nth=1
     ) || true
 
     if [[ ${#choice[@]} -eq 0 ]]; then
@@ -297,7 +298,11 @@ for monitor in "${SELECTED_MONITORS[@]}"; do
         exit 0
     fi
 
-    SELECTED["$monitor"]="${choice[0]}"
+    if [[ "${choice[0]}" == "$REMOVE_OPTION" ]]; then
+        REMOVE["$monitor"]=1
+    else
+        SELECTED["$monitor"]="${choice[0]}"
+    fi
 
 done
 
@@ -312,6 +317,26 @@ for monitor in "${SELECTED_MONITORS[@]}"; do
 
     rm -f -- "$TEMP"
 
+    if [[ "${REMOVE[$monitor]:-0}" == "1" ]]; then
+
+        if [[ -L "$TARGET" ]]; then
+            rm -- "$TARGET"
+            echo "$monitor: Wallpaper symlink removed."
+        elif [[ -e "$TARGET" ]]; then
+            echo "$monitor: Existing non-symlink file preserved."
+        else
+            echo "$monitor: No wallpaper symlink to remove."
+        fi
+
+        continue
+    fi
+
+    if [[ -e "$TARGET" && ! -L "$TARGET" ]]; then
+        echo "Error: $TARGET exists and is not a symlink."
+        echo "Refusing to overwrite it."
+        exit 1
+    fi
+
     ln -s -- "${SELECTED[$monitor]}" "$TEMP"
 
     mv -Tf -- "$TEMP" "$TARGET"
@@ -321,14 +346,25 @@ for monitor in "${SELECTED_MONITORS[@]}"; do
 done
 
 echo
-echo "Applying wallpapers through Hyprpaper..."
+echo "Applying wallpaper changes..."
 echo
 
 for monitor in "${SELECTED_MONITORS[@]}"; do
 
-    if ! hyprctl hyprpaper wallpaper \
+    if [[ "${REMOVE[$monitor]:-0}" == "1" ]]; then
+
+        echo "$monitor: Custom wallpaper link removed."
+        echo "  Remove its wallpaper block from hyprpaper.conf"
+        echo "  and restart Hyprpaper to restore the default."
+        continue
+    fi
+
+    if hyprctl hyprpaper wallpaper \
         "$monitor,$LINK_DIR/$monitor.png"; then
 
+        echo "$monitor: Wallpaper applied."
+
+    else
         echo "Warning: Could not update $monitor."
         echo "Check that Hyprpaper is running."
     fi
@@ -336,15 +372,20 @@ for monitor in "${SELECTED_MONITORS[@]}"; do
 done
 
 echo
-echo "WALLPAPERS UPDATED!"
+echo "Wallpapers Updated"
 echo
 
 for monitor in "${SELECTED_MONITORS[@]}"; do
-    echo "$monitor: ${SELECTED[$monitor]}"
+
+    if [[ "${REMOVE[$monitor]:-0}" == "1" ]]; then
+        echo "$monitor: Default wallpaper requested"
+    else
+        echo "$monitor: ${SELECTED[$monitor]}"
+    fi
+
 done
 
 echo
 echo "Configuration: $CONFIG_FILE"
 echo "Wallpaper links: $LINK_DIR"
 echo
-
