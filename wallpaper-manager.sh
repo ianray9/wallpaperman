@@ -349,27 +349,42 @@ echo
 echo "Applying wallpaper changes..."
 echo
 
-for monitor in "${SELECTED_MONITORS[@]}"; do
+restart_hyprpaper() {
 
-    if [[ "${REMOVE[$monitor]:-0}" == "1" ]]; then
+    pkill -x hyprpaper 2>/dev/null
 
-        echo "$monitor: Custom wallpaper link removed."
-        echo "  Remove its wallpaper block from hyprpaper.conf"
-        echo "  and restart Hyprpaper to restore the default."
-        continue
+    for _ in {1..20}; do
+        pgrep -x hyprpaper >/dev/null || break
+        sleep 0.1
+    done
+
+    if ! hyprctl dispatch exec hyprpaper >/dev/null 2>&1; then
+        setsid -f hyprpaper >/dev/null 2>&1
     fi
+}
 
-    if hyprctl hyprpaper wallpaper \
-        "$monitor,$LINK_DIR/$monitor.png"; then
+if [[ ${#REMOVE[@]} -gt 0 ]]; then
 
-        echo "$monitor: Wallpaper applied."
+    restart_hyprpaper
+    echo "Hyprpaper restarted."
 
-    else
-        echo "Warning: Could not update $monitor."
-        echo "Check that Hyprpaper is running."
-    fi
+else
 
-done
+    for monitor in "${SELECTED_MONITORS[@]}"; do
+
+        if hyprctl hyprpaper wallpaper \
+            "$monitor,$LINK_DIR/$monitor.png"; then
+
+            echo "$monitor: Wallpaper applied."
+
+        else
+            echo "Warning: Could not update $monitor."
+            echo "Check that Hyprpaper is running."
+        fi
+
+    done
+
+fi
 
 echo
 echo "Wallpapers Updated"
